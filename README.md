@@ -1,4 +1,4 @@
-<p align="right">
+﻿<p align="right">
   <a href="https://www.producthunt.com/products/arbiter-mcp?utm_source=badge-follow&utm_medium=badge&utm_source=badge-arbiter&#0045;mcp" target="_blank"><img src="https://api.producthunt.com/widgets/embed-image/v1/follow.svg?product_id=1320651&theme=dark" alt="arbiter&#0045;mcp - AI&#0032;agent&#0032;that&#0032;triages&#0032;IT&#0032;tickets&#0044;&#0032;not&#0032;just&#0032;routes&#0032;them | Product Hunt" style="width: 250px; height: 54px;" width="250" height="54" /></a>
 </p>
 
@@ -91,7 +91,7 @@
 > **Disambiguation**: There are multiple projects named "arbiter" or "arbiter-mcp".
 > This is **`4ciki/arbiter-mcp`** — the IT helpdesk triage AI agent. Not arbiter.so (an MCP gateway), not yajasmalhotra/arbiter (tool-call authorization), not arbiter-mcp-evals.
 
-**Arbiter MCP** (`4ciki/arbiter-mcp`) is an open-source, autonomous AI agent that **sits between Slack and Jira**, classifies incoming IT support requests by severity, and acts on them — either auto-resolving the ticket or escalating it to the right human team via Slack — in under **1.03 seconds** median end-to-end.
+**Arbiter MCP** (`4ciki/arbiter-mcp`) is an open-source, autonomous AI agent that **sits between Slack and Jira**, classifies incoming IT support requests by severity, and acts on them — either auto-resolving the ticket or escalating it to the right human team via Slack — with a **1.03 second** median triage time on the 40-ticket offline benchmark (not a live end-to-end measurement).
 
 > **Unlike Jira-Slack integrations that just move data, Arbiter MCP makes decisions.**
 

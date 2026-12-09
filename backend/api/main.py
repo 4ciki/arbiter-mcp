@@ -1343,11 +1343,10 @@ async def _dispatch_mcp_tool(tool_name: str, arguments: dict, repo: Any) -> str:
 
         try:
             from schemas import Ticket
-            from agent.graph import get_default_graph, run_graph
-            ticket = Ticket(id=ticket_id, text=ticket_text, created_at=created_at)
-            graph = get_default_graph()
-            result = await run_graph(graph, ticket)
-            return _json.dumps(result, indent=2, default=str)
+            from agent.graph import run_graph, summarize_state
+            ticket = Ticket(id=ticket_id, source="mcp", text=ticket_text, created_at=created_at)
+            state = await run_graph(ticket=ticket, thread_id=f"ticket-{ticket_id}")
+            return _json.dumps(summarize_state(state), indent=2, default=str)
         except Exception as exc:
             # Offline demo: keyword-based risk detection
             text_lower = ticket_text.lower()

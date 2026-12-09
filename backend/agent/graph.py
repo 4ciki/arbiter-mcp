@@ -173,3 +173,23 @@ async def resume_graph(
     await app.aupdate_state(config, {"human_response": human_response})
     result = await app.ainvoke(None, config=config)
     return result
+
+
+def summarize_state(state: dict) -> dict:
+    """Flatten a final/paused AgentState into a JSON-serializable triage result."""
+    ticket = state.get("ticket")
+    classification = state.get("classification")
+    trust = state.get("trust_score")
+    decision = state.get("decision")
+    return {
+        "ticket_id": getattr(ticket, "id", None),
+        "category": getattr(classification, "category", None),
+        "urgency": getattr(classification, "urgency", None),
+        "risk_flags": list(getattr(classification, "risk_flags", []) or []),
+        "llm_confidence": getattr(classification, "confidence", 0.0),
+        "trust_score": getattr(trust, "value", 0.0),
+        "risk_override": getattr(trust, "risk_override", False),
+        "retrieval_score": getattr(trust, "retrieval_component", 0.0),
+        "decision": getattr(decision, "action", None),
+        "error": state.get("error"),
+    }

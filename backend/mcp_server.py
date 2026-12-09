@@ -29,6 +29,7 @@ from typing import Any
 
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
+from mcp import types
 from mcp.types import (
     TextContent,
     Tool,
@@ -41,7 +42,7 @@ log = logging.getLogger(__name__)
 # MCP server definition
 # ---------------------------------------------------------------------------
 
-app = Server("arbiter-mcp")
+# `app` is created after the handlers below (mcp 2.x takes handlers in the constructor).
 
 # ---------------------------------------------------------------------------
 # Tool definitions — these are what Smithery indexes and shows to users
@@ -107,7 +108,6 @@ GET_METRICS_SCHEMA: dict[str, Any] = {
 }
 
 
-@app.list_tools()
 async def list_tools() -> list[Tool]:
     """Return the full list of Arbiter MCP tools."""
     return [
@@ -170,7 +170,6 @@ async def list_tools() -> list[Tool]:
 # Tool implementations
 # ---------------------------------------------------------------------------
 
-@app.call_tool()
 async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
     """Dispatch MCP tool calls to Arbiter's agent layer."""
 
@@ -186,6 +185,18 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
         return [TextContent(type="text", text=f"Unknown tool: {name}")]
 
 
+async def _on_list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
+    return types.ListToolsResult(tools=await list_tools())
+
+
+async def _on_call_tool(ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
+    content = await call_tool(params.name, params.arguments or {})
+    return types.CallToolResult(content=content)
+
+
+app = Server("arbiter-mcp", on_list_tools=_on_list_tools, on_call_tool=_on_call_tool)
+
+
 async def _triage_ticket(args: dict[str, Any]) -> list[TextContent]:
     """Run the full Arbiter triage pipeline on a ticket."""
     from schemas import Ticket
@@ -196,15 +207,16 @@ async def _triage_ticket(args: dict[str, Any]) -> list[TextContent]:
 
     ticket = Ticket(
         id=ticket_id,
+        source="mcp",
         text=ticket_text,
         created_at=created_at,
     )
 
     try:
-        from agent.graph import get_default_graph, run_graph
+        from agent.graph import run_graph, summarize_state
 
-        graph = get_default_graph()
-        result = await run_graph(graph, ticket)
+        state = await run_graph(ticket=ticket, thread_id=f"ticket-{ticket_id}")
+        result = summarize_state(state)
 
         output = {
             "ticket_id": ticket_id,
