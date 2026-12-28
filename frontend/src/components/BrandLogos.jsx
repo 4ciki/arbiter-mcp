@@ -52,6 +52,7 @@ export function GroqLogo({ size = 20, style = {}, className = '' }) {
         flexShrink: 0,
         height: size,
         width: 'auto',
+        maxWidth: '100%',
         objectFit: 'contain',
         ...style,
       }}
@@ -60,25 +61,27 @@ export function GroqLogo({ size = 20, style = {}, className = '' }) {
 }
 
 /**
- * Groq icon — same wordmark at compact size.
+ * Groq icon - compact square mark (the circular "o" of the Groq wordmark, brand
+ * colour #F55036). Always square, so it fits icon boxes. Use GroqLogo when the
+ * full wordmark is wanted.
  */
 export function GroqIcon({ size = 20, style = {}, className = '' }) {
   return (
-    <img
-      src="/groq-logo.svg"
-      alt="Groq"
+    <svg
+      role="img"
+      aria-label="Groq"
+      width={size}
       height={size}
+      viewBox="394 0 210 210"
+      xmlns="http://www.w3.org/2000/svg"
       className={className}
-      style={{
-        display: 'inline-block',
-        verticalAlign: 'middle',
-        flexShrink: 0,
-        height: size,
-        width: 'auto',
-        objectFit: 'contain',
-        ...style,
-      }}
-    />
+      style={{ display: 'inline-block', verticalAlign: 'middle', flexShrink: 0, ...style }}
+    >
+      <path
+        fill="#F55036"
+        d="M499.3.5c-57.6 0-104.4 46.7-104.4 104.4s46.7 104.4 104.4 104.4 104.4-46.7 104.4-104.4C603.6 47.3 556.9.6 499.3.5zm0 169.6c-36 0-65.2-29.2-65.2-65.2s29.2-65.2 65.2-65.2 65.2 29.2 65.2 65.2-29.2 65.2-65.2 65.2z"
+      />
+    </svg>
   );
 }
 
