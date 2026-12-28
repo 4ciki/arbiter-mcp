@@ -212,66 +212,103 @@ async def _triage_ticket(args: dict[str, Any]) -> list[TextContent]:
         created_at=created_at,
     )
 
+    thread_id = f"ticket-{ticket_id}"
     try:
-        from agent.graph import run_graph, summarize_state
+        from agent.graph import get_default_graph, run_graph, summarize_state
 
-        state = await run_graph(ticket=ticket, thread_id=f"ticket-{ticket_id}")
+        warning = None
+        try:
+            state = await run_graph(ticket=ticket, thread_id=thread_id)
+        except Exception as exc:
+            # A downstream integration (Slack/Jira) can fail after classification,
+            # retrieval and scoring already succeeded. Recover the checkpointed state
+            # instead of discarding the real result.
+            log.warning("Graph run raised after partial progress: %s", exc)
+            graph = await get_default_graph()
+            snap = await graph.aget_state({"configurable": {"thread_id": thread_id}})
+            state = dict(snap.values or {})
+            if not state.get("decision"):
+                raise
+            warning = f"Downstream integration failed: {exc}"
         result = summarize_state(state)
+        trust = result.get("trust_score") or 0.0
+        override = bool(result.get("risk_override"))
 
         output = {
             "ticket_id": ticket_id,
+            "mode": "live",
             "category": result.get("category"),
-            "severity": _severity_label(result.get("trust_score", 0.0), result.get("risk_override", False)),
-            "trust_score": round(result.get("trust_score", 0.0), 3),
-            "risk_override": result.get("risk_override", False),
+            "urgency": result.get("urgency"),
+            "severity": _severity_label(trust, override),
+            "trust_score": round(trust, 3),
+            "risk_override": override,
             "risk_flags": result.get("risk_flags", []),
             "decision": result.get("decision"),
-            "retrieval_score": round(result.get("retrieval_score", 0.0), 3),
-            "llm_confidence": round(result.get("llm_confidence", 0.0), 3),
-            "reasoning": result.get("reasoning", ""),
-            "jira_priority": _jira_priority(result.get("risk_override", False), result.get("trust_score", 0.0)),
+            "retrieval_score": round(result.get("retrieval_score") or 0.0, 3),
+            "llm_confidence": round(result.get("llm_confidence") or 0.0, 3),
+            "jira_priority": _jira_priority(override, trust),
         }
+        if result.get("error"):
+            output["error"] = result["error"]
+        if warning:
+            output["warnings"] = [warning]
     except Exception as exc:
         log.warning("Full pipeline unavailable (offline mode): %s", exc)
-        # Offline / test mode — return a deterministic mock for development
+        # Offline / test mode - return a deterministic mock for development
         output = _offline_triage(ticket_id, ticket_text)
+        output["pipeline_error"] = str(exc)
 
     return [TextContent(type="text", text=json.dumps(output, indent=2))]
 
 
-async def _get_ticket(args: dict[str, Any]) -> list[TextContent]:
-    """Retrieve a ticket from the audit log."""
-    ticket_id = args["ticket_id"]
+def _ticket_record(repo: Any, ticket: Any) -> dict[str, Any]:
+    record: dict[str, Any] = ticket.model_dump(mode="json")
+    decision = repo.get_decision_by_ticket_id(ticket.id)
+    if decision:
+        record["decision"] = decision.action
+        record["trust_score"] = decision.trust_score.value
+        record["risk_override"] = decision.trust_score.risk_override
+        record["human_response"] = decision.human_response
+    else:
+        record["decision"] = None
+    return record
 
+
+async def _get_ticket(args: dict[str, Any]) -> list[TextContent]:
+    """Retrieve a ticket and its decision from the audit store."""
+    ticket_id = args["ticket_id"]
     try:
         from db.repository import ArbiterRepository
+
         repo = ArbiterRepository()
-        async with repo:
-            record = await repo.get_ticket(ticket_id)
-        if record:
-            return [TextContent(type="text", text=json.dumps(record, indent=2, default=str))]
-        return [TextContent(type="text", text=json.dumps({"error": f"Ticket {ticket_id!r} not found"}))]
+        ticket = repo.get_ticket(ticket_id)
+        if ticket:
+            payload: Any = _ticket_record(repo, ticket)
+        else:
+            payload = {"error": f"Ticket {ticket_id!r} not found"}
+        return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str))]
     except Exception as exc:
         return [TextContent(type="text", text=json.dumps({"error": str(exc)}))]
 
 
 async def _list_tickets(args: dict[str, Any]) -> list[TextContent]:
-    """List recent tickets from the audit log."""
-    limit = min(int(args.get("limit", 10)), 50)
+    """List recent tickets from the audit store."""
+    limit = max(1, min(int(args.get("limit", 10)), 50))
     decision_filter = args.get("decision_filter", "all")
-
     try:
         from db.repository import ArbiterRepository
+
         repo = ArbiterRepository()
-        async with repo:
-            tickets = await repo.list_tickets(limit=limit, decision_filter=decision_filter)
-        return [TextContent(type="text", text=json.dumps(tickets, indent=2, default=str))]
+        records = [_ticket_record(repo, t) for t in repo.list_tickets(limit=50)]
+        if decision_filter != "all":
+            records = [r for r in records if r.get("decision") == decision_filter]
+        return [TextContent(type="text", text=json.dumps(records[:limit], indent=2, default=str))]
     except Exception as exc:
         return [TextContent(type="text", text=json.dumps({"error": str(exc), "tickets": []}))]
 
 
 async def _get_metrics() -> list[TextContent]:
-    """Return benchmark metrics and live audit stats."""
+    """Return benchmark metrics and live decision counts."""
     benchmark = {
         "benchmark_dataset": "benchmark_ground_truth.csv",
         "benchmark_n": 40,
@@ -283,6 +320,7 @@ async def _get_metrics() -> list[TextContent]:
         "risk_trap_tickets_cleared": "6/6 (100%)",
         "mean_time_to_triage_seconds": 1.19,
         "median_time_to_triage_seconds": 1.03,
+        "benchmark_note": "Offline benchmark results; not a live end-to-end measurement.",
         "llm_classification": "Groq openai/gpt-oss-20b",
         "embedding_model": "all-MiniLM-L6-v2 (ChromaDB)",
     }
@@ -290,9 +328,14 @@ async def _get_metrics() -> list[TextContent]:
     live: dict[str, Any] = {"live_stats": "database unavailable in offline mode"}
     try:
         from db.repository import ArbiterRepository
+
         repo = ArbiterRepository()
-        async with repo:
-            live = await repo.get_summary_stats()
+        decisions = repo.list_decisions(limit=1000)
+        live = {
+            "live_decisions_total": len(decisions),
+            "live_auto_resolved": sum(1 for d in decisions if d.action == "auto_resolve"),
+            "live_escalated": sum(1 for d in decisions if d.action == "escalate"),
+        }
     except Exception:
         pass
 
